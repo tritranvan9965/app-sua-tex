@@ -1,6 +1,6 @@
 # Hướng dẫn soạn bài bằng mẫu tritoan
 
-File cũ dùng `\RequirePackage{tritoan}` vẫn chạy như cũ, không phải sửa gì.
+**Từ bản này không dùng danh mục nữa.** Mỗi file `.tex` tự khai tên bộ, tên tài liệu, tên bài (xem mục *Khai tên ở đầu file*). File cũ còn `\loai{..}`, `\chuong{..}`, `\chuyende{..}` hoặc mẫu con còn `\input{danhmuc..}` sẽ báo lỗi "Da bo danh muc": sửa theo mục *Đổi file cũ*.
 
 ## Chọn mẫu
 
@@ -29,15 +29,14 @@ Các lệnh soạn câu hỏi (`tn`, `ds`, `tln`, `bt`, `vd`, `\loigiai`, `\dang
 \taodaude
 ```
 
-Cách này không có danh mục chương. Muốn có tên tài liệu thì đặt tay bằng `\dattentailieu{Chuyên đề Hàm số}`. Nếu file dùng `\loai{..}`, `\chuong{..}` mà không có danh mục thì TriTeX báo lỗi, đó là đúng.
+Tên bộ, tên tài liệu, tên bài khai ngay trong file (xem mục *Khai tên ở đầu file*).
 
-**Cách (b): thư mục soạn bài làm một mẫu con mỏng** (đặt tên theo ý, ví dụ `toan10.sty`), có danh mục lớp và tên môn. Mẫu con chỉ vài dòng:
+**Cách (b): thư mục soạn bài làm một mẫu con mỏng** (đặt tên theo ý, ví dụ `toan10.sty`) để đặt tên môn và các ghi đè chung của thư mục. Mẫu con chỉ vài dòng:
 
 ```latex
 \NeedsTeXFormat{LaTeX2e}
 \ProvidesPackage{toan10}[2026/11/11 Mau tai lieu Toan 10]
 \RequirePackage{toan_thpt}        % gọi mẫu trong thư viện
-\input{danhmuc10.tex}             % danh mục nằm cạnh file này
 \mon{TOÁN 10}                     % tên môn
 \endinput
 ```
@@ -51,9 +50,9 @@ Cách này không có danh mục chương. Muốn có tên tài liệu thì đ�
 
 Rồi trong file `.tex` chỉ cần `\usepackage{toan10}` hoặc `\usepackage{de10}`. Chép mẫu con từ thư mục `vi-du` rồi đổi số.
 
-Chỗ đặt mẫu con và danh mục:
+Chỗ đặt mẫu con:
 
-- Đặt **chung một thư mục** trong thư mục soạn bài, ví dụ `Tài liệu Toán 10\mau\`. Danh mục phải nằm **cạnh** mẫu con (TriTeX chỉ chép file cùng thư mục với mẫu con). Không dùng đường dẫn `../...`.
+- Đặt trong thư mục soạn bài, ví dụ `Tài liệu Toán 10\mau\`. File phụ mẫu con cần (nếu có) phải nằm **cạnh** mẫu con (TriTeX chỉ chép file cùng thư mục với mẫu con). Không dùng đường dẫn `../...`.
 - TriTeX tìm mẫu con từ thư mục chứa file `.tex` đi ngược lên tối đa 4 cấp, rồi tìm xuống mỗi nhánh tối đa 3 cấp. Thư mục có tên bắt đầu bằng `.` hoặc `_` bị bỏ qua.
 - Muốn khác mẫu thư viện thì ghi đè trong mẫu con, không sửa mẫu thư viện:
 
@@ -68,17 +67,31 @@ Chỗ đặt mẫu con và danh mục:
 - Lệnh nào hữu ích cho mọi người thì đề nghị đưa vào mẫu thư viện, đừng chép sang nhiều mẫu con.
 - Script riêng của thư mục (ví dụ `xuat.py` tự biên dịch, không qua TriTeX) phải tự chép các file `.sty` từ thư viện mẫu sang chỗ biên dịch.
 
-**Danh mục** (`danhmuc10.tex`) theo khuôn sau (chép từ `vi-du\danhmuc10.tex`):
+## Khai tên ở đầu file
+
+Mỗi file tự khai, ngay sau `\begin{document}` (không còn file danh mục):
 
 ```latex
-\dmuc{loai1}{CÁC CHUYÊN ĐỀ CƠ BẢN TOÁN 10}      % tên bộ, in bên phải đầu trang
-\dmuc{loai2}{ĐỀ KIỂM TRA TOÁN 10}
-\dmuc{chuong1}{Chương I. Mệnh đề và tập hợp}
-\dmucngan{chuong1}{Chương I. Mệnh đề, tập hợp}   % tên ngắn cho đầu trang, chỉ cần với tên dài
-\dmuc{chuyende1}{Chuyên đề 1. ...}
+\dattenbo{CÁC CHUYÊN ĐỀ CƠ BẢN TOÁN 10}        % tên bộ, in bên phải đầu trang
+\dattentailieu{Chương I. Mệnh đề và tập hợp}   % tên tài liệu: dòng trên tiêu đề, bên trái đầu trang
+\tieude{\tentailieu}{Bài 1. Mệnh đề}          % tên bài
 ```
 
-Thiếu tên chương hay chuyên đề thì thêm một dòng `\dmuc{...}` vào file danh mục.
+- Tên tài liệu dài quá thì thêm tên ngắn cho đầu trang trong ngoặc vuông:
+  `\dattentailieu[Chương II. BPT bậc nhất hai ẩn]{Chương II. Bất phương trình và hệ bất phương trình bậc nhất hai ẩn}`.
+- Đề đánh số: `\de{01}` thay cho `\dattentailieu{Đề số 01}`.
+- Không cần tên bộ thì bỏ dòng `\dattenbo`, đầu trang bên phải để trống.
+
+**Đổi file cũ** (đang dùng danh mục):
+
+| Dòng cũ | Thay bằng |
+|---|---|
+| `\loai{1}` | `\dattenbo{CÁC CHUYÊN ĐỀ CƠ BẢN TOÁN 10}` (chép tên từ `danhmuc10.tex` cũ) |
+| `\chuong{1}`, `\chuyende{1}` | `\dattentailieu{Chương I. Mệnh đề và tập hợp}` |
+| Tên ngắn `\dmucngan{..}` | `\dattentailieu[tên ngắn]{tên đầy đủ}` |
+| Dòng `\input{danhmuc10.tex}` trong mẫu con | xoá; file `danhmuc10.tex` xoá được |
+
+Đề kiểm tra (`kiem_tra_thpt`, `thptqg`, `kiem_tra_thcs`) thì xoá luôn dòng `\loai{..}`, `\chuong{..}`.
 
 ## Soạn tài liệu, bài tập (toan_thcs, toan_thpt, tu_do)
 
@@ -102,7 +115,8 @@ Chép file hợp loại từ `vi-du` sang thư mục soạn bài rồi đổi t�
 | Bảng đáp án | `\bangdapan` ở cuối bài hoặc cuối đề |
 | Bài mới trong cùng file | `\baimoi` rồi `\tieude{}{Bài 2. ...}` |
 | Tên môn | `\mon{TOÁN 10}` |
-| Tên tài liệu khi không có danh mục | `\dattentailieu{Tên tài liệu}` |
+| Tên bộ (đầu trang bên phải) | `\dattenbo{Tên bộ}` |
+| Tên tài liệu (chương, chuyên đề) | `\dattentailieu{Tên tài liệu}` |
 
 Với mẫu `tu_do`, các đề mục in chữ đậm trơn, không hộp màu, không dải nền.
 
@@ -161,7 +175,7 @@ Lệnh thông tin đề (cái nào không ghi thì lấy mặc định):
 - Câu viết bằng `bt` nằm trong PHẦN I, II, III tự in "Câu n" và đếm chung với `tn`, `ds`, `tln`. Trong phần tự luận vẫn là "Bài n".
 - Trong PHẦN III, `\dapso{..}` có ô Đáp số và vào bảng đáp án như `\traloi{..}`.
 - Lỡ chép theo cả đề mục của tài liệu cũng không lỗi: `\muctn` thành PHẦN I, `\mucds` thành PHẦN II, `\muctln` thành PHẦN III,
-  `\muctl` thành phần tự luận; `\phan{PHẦN I. ...}` của ngân hàng cũng vậy. `\dang`, `\tieude`, `\loai`, `\chuong` không in gì.
+  `\muctl` thành phần tự luận; `\phan{PHẦN I. ...}` của ngân hàng cũng vậy. `\dang`, `\tieude`, `\dattenbo`, `\dattentailieu` không in gì.
 - Bảng đáp án lấy đáp án từ `\dung`, `\ydung`/`\ysai`, `\traloi` và `\dapso` (PHẦN III). Câu đúng sai viết bằng `bt` + `cacy`
   (đáp án nằm trong lời giải) thì chưa vào bảng.
 
@@ -216,7 +230,7 @@ Giải phương trình $x^2-5x+6=0$.
 \taodauhn                       % hoặc \taodaude, như nhau
 ```
 
-Phần còn lại giữ nguyên: `\phantn`, `tn`, `\phantl`, `baihn`, `ychinh`, `\hetdehn` (hoặc `\hetde`), `\bangdapan`. Dòng `\loai{4}\dattentailieu{...}` bỏ được. Muốn đầu trang vẫn hiện tên tài liệu thì giữ `\dattentailieu{Kiểm tra giữa HK2}`. File chưa sửa vẫn dùng `toan9` như cũ, không hỏng.
+Phần còn lại giữ nguyên: `\phantn`, `tn`, `\phantl`, `baihn`, `ychinh`, `\hetdehn` (hoặc `\hetde`), `\bangdapan`. Dòng `\loai{4}` phải xoá; `\dattentailieu{...}` bỏ được. Muốn đầu trang vẫn hiện tên tài liệu thì giữ `\dattentailieu{Kiểm tra giữa HK2}`. File chưa sửa vẫn dùng `toan9` được, miễn là đã bỏ `\loai`, `\chuong`.
 
 Ba mẫu đề in đen trắng. `kiem_tra_thcs` có chân trang "Trang x/y - Mã đề"; `kiem_tra_thpt`, `thptqg` có chân trang như tài liệu. Bảng đáp án chỉ in ở bản GV.
 
