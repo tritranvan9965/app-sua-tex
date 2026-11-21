@@ -1,6 +1,6 @@
 # Hướng dẫn soạn bài bằng mẫu tritoan
 
-**Từ bản này không dùng danh mục nữa.** Mỗi file `.tex` tự khai tên bộ, tên tài liệu, tên bài (xem mục *Khai tên ở đầu file*). File cũ còn `\loai{..}`, `\chuong{..}`, `\chuyende{..}` hoặc mẫu con còn `\input{danhmuc..}` sẽ báo lỗi "Da bo danh muc": sửa theo mục *Đổi file cũ*.
+**Từ bản này không dùng danh mục nữa.** Mỗi file `.tex` tự khai tên bộ, tên tài liệu, tên bài (xem mục *Khai tên ở đầu file*). File cũ còn `\loai{..}`, `\chuong{..}`, `\chuyende{..}` hoặc mẫu con còn `\input{danhmuc..}` sẽ báo lỗi "Da bo danh muc": sửa theo mục *Đổi file cũ sang mẫu mới*.
 
 ## Chọn mẫu
 
@@ -82,16 +82,65 @@ Mỗi file tự khai, ngay sau `\begin{document}` (không còn file danh mục):
 - Đề đánh số: `\de{01}` thay cho `\dattentailieu{Đề số 01}`.
 - Không cần tên bộ thì bỏ dòng `\dattenbo`, đầu trang bên phải để trống.
 
-**Đổi file cũ** (đang dùng danh mục):
+## Đổi file cũ sang mẫu mới (toan_thpt, toan_thcs)
+
+Áp dụng cho tài liệu, bài tập soạn trước bản 1.2.16 (mẫu con `toan10.sty`... gọi `tritoan`, có `danhmuc10.tex`, file `.tex` dùng `\loai`, `\chuong`).
+Cần TriTeX từ **1.2.16** trở lên, vì mẫu mới nằm trong thư viện của bản cài.
+
+**Bước 1. Mở `danhmuc10.tex` cũ, chép riêng ra** tên bộ (`loai..`) và tên chương, chuyên đề cần dùng. Bước 3 dán các tên này vào file.
+
+**Bước 2. Sửa mẫu con** của thư mục (`toan10.sty`, `toan11.sty`...) cho còn đúng như sau:
+
+```latex
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{toan10}[2026/11/21 Mau tai lieu Toan 10]
+\RequirePackage{toan_thpt}        % lớp 6-9: toan_thcs
+\mon{TOÁN 10}
+% các ghi đè riêng của thư mục (chân trang, màu...) giữ lại ở đây
+\endinput
+```
+
+- `\RequirePackage{tritoan}` đổi thành `\RequirePackage{toan_thpt}` (lớp 6-9: `toan_thcs`).
+- Xoá dòng `\input{danhmuc10.tex}`.
+- Xoá các đoạn mẫu đã có sẵn cho mẫu con gọn, khỏi lệch khi mẫu thư viện sửa sau này. Ví dụ: đoạn tự làm `bt` in "Câu n"
+  (`\renewenvironment{bt}...`, `\let\tt@dangcu\dang`, `\renewcommand{\dang}...`), đoạn tự định nghĩa lại `tn`, `ds`, `tln`, `\pa`, `\traloi`.
+  Lệnh khai bằng `\newcommand` trùng tên lệnh của mẫu thì báo lỗi "already defined", phải xoá.
+- Giữ lại: `\mon`, `\chantrang`, màu, lệnh riêng bằng `\newcommand`.
+
+Không dùng mẫu con thì trong từng file `.tex` thay `\usepackage{toan10}` bằng `\usepackage{toan_thpt}` rồi thêm `\mon{TOÁN 10}` sau `\begin{document}`.
+
+**Bước 3. Sửa đầu từng file `.tex`**, ngay sau `\begin{document}`:
 
 | Dòng cũ | Thay bằng |
 |---|---|
-| `\loai{1}` | `\dattenbo{CÁC CHUYÊN ĐỀ CƠ BẢN TOÁN 10}` (chép tên từ `danhmuc10.tex` cũ) |
+| `\loai{1}` | `\dattenbo{CÁC CHUYÊN ĐỀ CƠ BẢN TOÁN 10}` (tên chép ở bước 1) |
 | `\chuong{1}`, `\chuyende{1}` | `\dattentailieu{Chương I. Mệnh đề và tập hợp}` |
 | Tên ngắn `\dmucngan{..}` | `\dattentailieu[tên ngắn]{tên đầy đủ}` |
-| Dòng `\input{danhmuc10.tex}` trong mẫu con | xoá; file `danhmuc10.tex` xoá được |
+| `\tieude{\tentailieu}{Bài 1. ...}` | giữ nguyên |
+
+Ví dụ: `\loai{1}\chuong{1}` thành
+
+```latex
+\dattenbo{CÁC CHUYÊN ĐỀ CƠ BẢN TOÁN 10}
+\dattentailieu{Chương I. Mệnh đề và tập hợp}
+```
 
 Đề kiểm tra (`kiem_tra_thpt`, `thptqg`, `kiem_tra_thcs`) thì xoá luôn dòng `\loai{..}`, `\chuong{..}`.
+
+**Bước 4. Xoá `danhmuc10.tex`** khi mọi file trong thư mục đã sửa xong.
+
+**Bước 5. Chạy thử từng file trong TriTeX.**
+
+| Báo lỗi | Nghĩa là | Sửa |
+|---|---|---|
+| `Da bo danh muc: thay \loai{..} ...` | file hoặc mẫu con còn `\loai`, `\chuong`, `\chuyende`, `\dmuc` | làm lại bước 2, 3 |
+| `File 'danhmuc10.tex' not found` | mẫu con còn `\input{danhmuc..}` | xoá dòng đó |
+| `Command ... already defined` | mẫu con định nghĩa lại lệnh mẫu đã có | xoá đoạn đó trong mẫu con |
+
+**Sau khi đổi, bản in khác trước ở chỗ** (mẫu `toan_thpt`): bài tự luận `bt` in "Câu n" và đếm chung với trắc nghiệm, đúng sai, trả lời ngắn.
+Mỗi `\dang` mới đếm lại từ Câu 1. `toan_thcs` vẫn in "Bài n" như cũ.
+
+Nội dung câu hỏi (`tn`, `ds`, `tln`, `bt`, `\loigiai`, `\hinh`...) **không phải sửa**.
 
 ## Soạn tài liệu, bài tập (toan_thcs, toan_thpt, tu_do)
 
