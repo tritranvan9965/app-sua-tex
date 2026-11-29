@@ -156,18 +156,67 @@ function idTruoc(chu, d) {
   return cung ? cung[1].trim() : null;
 }
 
+// Lệnh mục (khớp nhóm 1 của MAU trong phanTichFile): lệnh nào có \setcounter{X}{n} trong định nghĩa thì gặp nó là đặt lại bộ đếm X.
+const LENH_MUC = new Set(["chapter", "part", "section", "subsection", "subsubsection", "paragraph", "phan", "dang", "tieude", "muc"]);
+
+// Đọc khai báo trong mẫu (.sty mà file gọi, theo thứ tự nạp) rồi đến phần đầu file .tex; khai sau ghi đè khai trước, như LaTeX.
+// Trả về khaiBao: môi trường -> {nhan, dem} (chữ "Câu \thecau" tìm được kể cả khi nằm trong macro như \tt@daucau)
+// và datLai: lệnh mục -> [[bộ đếm, số]].
+function docKhaiBao(van) {
+  const v = matNa(van), macro = {}, moiTruong = {}, khaiBao = {}, datLai = {};
+  const nhomSau = j => {  // bỏ khoảng trắng và [..], rồi lấy nhóm {..} kế tiếp: {nd, het}
+    for (;;) {
+      while (/\s/.test(v[j] || "")) j++;
+      if (v[j] !== "[") break;
+      const e = v.indexOf("]", j);
+      if (e < 0) return null;
+      j = e + 1;
+    }
+    if (v[j] !== "{") return null;
+    const k = dongNgoac(v, j);
+    return k < 0 ? null : {nd: v.slice(j + 1, k), het: k + 1};
+  };
+  const DINH_NGHIA = /\\(?:(?:re|provide)?newcommand|DeclareRobustCommand)\*?\s*\{?\\([A-Za-z@]+)\}?|\\(?:re)?newenvironment\*?\s*\{([A-Za-z]+)\}|\\(?:[gex]?def)\\([A-Za-z@]+)[^{\n]*|\\let\\([A-Za-z@]+)\s*=?\s*\\([A-Za-z@]+)/g;
+  for (let t; (t = DINH_NGHIA.exec(v));) {
+    if (t[5]) { if (t[5] in macro) macro[t[4]] = macro[t[5]]; continue; }  // \let\cu\moi: cu giữ định nghĩa của moi lúc đó
+    const g = nhomSau(t.index + t[0].length);
+    if (!g) continue;
+    if (t[2]) moiTruong[t[2].toLowerCase()] = g.nd;
+    else macro[t[1] || t[3]] = g.nd;
+    DINH_NGHIA.lastIndex = g.het;
+  }
+  const LENH = /\\([A-Za-z@]+)/g;
+  const lan = (nd, sau, bo) => {  // đi theo các macro trong nd (tối đa vài tầng), bo(chuỗi) trả giá trị khác rỗng thì dừng
+    const r = bo(nd);
+    if (r || sau > 4) return r;
+    for (const c of nd.matchAll(LENH)) if (macro[c[1]] !== undefined) { const r2 = lan(macro[c[1]], sau + 1, bo); if (r2) return r2; }
+    return null;
+  };
+  for (const [ten, nd] of Object.entries(moiTruong)) {
+    const ma = lan(nd, 0, s => s.match(/(Câu|Bài tập|Bài|Ví dụ)\s*\\the([A-Za-z]+)/));
+    if (ma) khaiBao[ten] = {nhan: ma[1] === "Bài tập" ? "Bài" : ma[1], dem: ma[2]};
+  }
+  for (const ten of LENH_MUC) {
+    if (macro[ten] === undefined) continue;
+    const ds = [], thu = (nd, sau) => {
+      for (const s of nd.matchAll(/\\setcounter\{([A-Za-z]+)\}\{(\d+)\}/g)) ds.push([s[1], +s[2]]);
+      if (sau < 3) for (const c of nd.matchAll(LENH)) if (macro[c[1]] !== undefined && c[1] !== ten) thu(macro[c[1]], sau + 1);
+    };
+    thu(macro[ten], 0);
+    if (ds.length) datLai[ten] = ds;
+  }
+  return {khaiBao, datLai};
+}
+
 // Tách cả file thành các khối theo thứ tự. loai là muc (tiêu đề), bai, lt (lý thuyết) hoặc tu-do (phần còn lại).
-function phanTichFile(chu) {
+// sty: nội dung các mẫu .sty mà file gọi (máy chủ gửi kèm khi mở file), để biết nhãn và bộ đếm mà mẫu đặt.
+function phanTichFile(chu, sty = "") {
   const m = matNa(chu), khoi = [], dong = [], dem = {};
   const dauTL = m.indexOf("\\begin{document}"), cuoiTL = m.lastIndexOf("\\end{document}");
   const a = dauTL < 0 ? 0 : dauTL + 16, b = cuoiTL < a ? chu.length : cuoiTL;
   const dem1 = ten => (dem[ten] = (dem[ten] || 0) + 1);
-  // File tự định nghĩa lại khối (\renewenvironment{bt}...{Câu \thebt.}) thì lấy chữ và bộ đếm theo đó.
-  const khaiBao = {};
-  for (const t of m.slice(0, dauTL < 0 ? 0 : dauTL).matchAll(/\\(?:re)?newenvironment\*?\{([A-Za-z]+)\}/g)) {
-    const ma = m.slice(t.index + t[0].length, t.index + t[0].length + 400).match(/(Câu|Bài tập|Bài|Ví dụ)\s*\\the([A-Za-z]+)/);
-    if (ma) khaiBao[t[1].toLowerCase()] = {nhan: ma[1] === "Bài tập" ? "Bài" : ma[1], dem: ma[2]};
-  }
+  // Mẫu (\renewenvironment{bt}{\tt@daucau}) hay file tự định nghĩa lại khối thì lấy chữ và bộ đếm theo đó.
+  const {khaiBao, datLai} = docKhaiBao(`${sty}\n${chu.slice(0, dauTL < 0 ? 0 : dauTL)}`);
   const them = (k, lam) => {
     k.tu = dong.length;
     lam();
@@ -241,6 +290,7 @@ function phanTichFile(chu) {
       tuDo(vt, d);
       const ten = chu.slice(oDau + 1, k), hieu = t[1] === "dang" ? `Dạng ${dem1("dang")}.` : t[1] === "muc" ? "•" : "";
       themMuc(CAP_MUC[t[1]], hieu, gonTen(ten), d, k + 1, oDau + 1, k);
+      for (const [x, n] of datLai[t[1]] || []) dem[x] = n;  // lệnh mục của mẫu đặt lại bộ đếm (\dang: câu về 1)
       vt = k + 1;
       MAU.lastIndex = vt;
       continue;

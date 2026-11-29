@@ -156,7 +156,8 @@ def doc_tep(duong: str) -> dict:
     chu = p.read_text(encoding="utf-8")
     ghi_gan_day(p, "tex")
     return {"duong": str(p), "ten": p.name, "chu": chu, "phien": phien(p),
-            "la_tex": p.suffix.lower() == ".tex", "la_file_rap": loi.la_file_rap(p)}
+            "la_tex": p.suffix.lower() == ".tex", "la_file_rap": loi.la_file_rap(p),
+            "mau_sty": bien_dich.noi_dung_mau(p, chu) if p.suffix.lower() == ".tex" else ""}
 
 
 def phan_tich(d: dict) -> dict:

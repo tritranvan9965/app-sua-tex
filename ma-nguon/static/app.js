@@ -348,7 +348,7 @@ function capNhat() {
   const chu = soan.getValue();
   if (chu !== chuDaTach || !tt.tep) {
     chuDaTach = chu;
-    Object.assign(tt, tt.tep?.la_tex ? phanTichFile(chu) : {khoi: [], dong: [], soDongDau: 0});
+    Object.assign(tt, tt.tep?.la_tex ? phanTichFile(chu, tt.tep.mau_sty) : {khoi: [], dong: [], soDongDau: 0});
     veMucLuc(chu);
   }
   capNhatTrangThai();
@@ -360,7 +360,7 @@ function capNhat() {
 function veMucLuc(chu) {
   if (tt.chuGoc !== chuGocDaTach) {
     chuGocDaTach = tt.chuGoc;
-    tapGoc = new Set(tt.tep?.la_tex ? phanTichFile(tt.chuGoc).khoi.map(k => tt.chuGoc.slice(k.dau, k.cuoi)) : []);
+    tapGoc = new Set(tt.tep?.la_tex ? phanTichFile(tt.chuGoc, tt.tep.mau_sty).khoi.map(k => tt.chuGoc.slice(k.dau, k.cuoi)) : []);
   }
   const ds = tt.khoi.filter(k => k.loai !== "tu-do");
   if (document.body.classList.contains("khong-bai") === !!ds.length) {

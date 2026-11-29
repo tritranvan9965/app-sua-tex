@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import loi
@@ -69,6 +70,50 @@ def ten_can(chu: str) -> set:
     goi = re.findall(r"(?m)^[^%\n]*\\(?:usepackage|RequirePackage)(?:\[[^\]]*\])?\{([^}]+)\}", chu)
     lop = re.findall(r"(?m)^[^%\n]*\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}", chu)
     return {f"{x.strip()}.sty" for g in goi for x in g.split(",")} | {f"{x.strip()}.cls" for x in lop}
+
+
+def ten_can_theo_thu_tu(chu: str) -> list:
+    """Như ten_can nhưng giữ thứ tự gọi, để biết gói nào nạp trước."""
+    ra = []
+    for m in re.finditer(r"(?m)^[^%\n]*\\(usepackage|RequirePackage|documentclass)(?:\[[^\]]*\])?\{([^}]+)\}", chu):
+        duoi = ".cls" if m.group(1) == "documentclass" else ".sty"
+        for x in m.group(2).split(","):
+            if f"{x.strip()}{duoi}" not in ra:
+                ra.append(f"{x.strip()}{duoi}")
+    return ra
+
+
+_nho_thay = {}  # thư mục chứa file .tex -> (lúc dò, nơi tìm gói); dò thư mục không rẻ nên giữ ít giây
+
+
+def noi_dung_mau(tex: Path, chu: str) -> str:
+    """Nội dung các .sty, .cls mà file gọi (kể cả gói mà gói đó gọi tiếp), theo thứ tự LaTeX nạp: gói được gọi nạp xong
+    rồi mới đến phần còn lại của gói gọi nó. Để giao diện đoán đúng nhãn và bộ đếm của mẫu. Không tìm được gói nào thì trả chuỗi rỗng."""
+    khoa = str(tex.parent)
+    luc, thay = _nho_thay.get(khoa, (0, None))
+    if thay is None or time.time() - luc > 20:
+        try:
+            thay = tim_thay(tex)
+        except OSError:
+            thay = {}
+        _nho_thay[khoa] = (time.time(), thay)
+    da, ra = set(), []
+
+    def nap(ten: str, sau: int):
+        if ten in da or ten not in thay or sau > 6:
+            return
+        da.add(ten)
+        try:
+            nd = (thay[ten] / ten).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return
+        for con in ten_can_theo_thu_tu(nd):
+            nap(con, sau + 1)
+        ra.append(nd)
+
+    for ten in ten_can_theo_thu_tu(chu.split("\\begin{document}")[0]):
+        nap(ten, 0)
+    return "\n".join(ra)
 
 
 def chep_goi(thay: dict, ten: str, tam: Path):
