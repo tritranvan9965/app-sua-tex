@@ -1,5 +1,5 @@
 "use strict";
-// Ảnh trong Theo dòng: hiện ảnh thật, bấm để chọn (kéo núm đổi cỡ, thay, căn, cắt, xóa), dán hoặc kéo thả ảnh vào câu để chèn.
+// Ảnh trong Theo dòng: hiện ảnh thật, bấm để chọn (kéo tay nắm ở cạnh, góc để cắt ngay; đổi cỡ, thay, căn, xóa bằng thanh nút), dán hoặc kéo thả ảnh vào câu để chèn.
 // Ảnh của file X.tex nằm ở hinh/X/h001.png... cạnh file .tex (máy chủ đặt tên, xem anh_dong.py). Mọi thay đổi văn bản là đúng một
 // soan.operation nên Ctrl+Z hoàn tác trọn vẹn. Ảnh không còn được dùng thì máy chủ đưa vào Thùng rác khi Lưu.
 // Tên cấp ngoài cùng đều có tiền tố "anh" (các file static/*.js dùng chung phạm vi toàn cục).
@@ -12,6 +12,8 @@ let anhCho = [];  // HTML chỗ giữ ảnh của lần vẽ đang chạy (veNoi
 let anhChon = null;  // {dau, tep}: lệnh ảnh đang chọn, theo vị trí trong file
 let anhDangSua = false;  // đang tự sửa văn bản, đừng bỏ chọn
 let anhLop = null;
+let anhVungCat = null;  // vùng cắt đang kéo dở: {dau, x0, y0, x1, y1}, tỉ lệ 0..1 so với ảnh
+let anhDangCat = false;
 const anhBoNho = new Map();  // địa chỉ ảnh -> Promise của dữ liệu đã tải
 
 const anhSo = r => String(+r.toFixed(2));
@@ -182,6 +184,7 @@ function anhCanHienTai(L) {
 }
 
 function anhBoChon() {
+  anhVungCat = null;
   if (!anhChon) return;
   anhChon = null;
   document.querySelectorAll("#vung-dong .anh-dong.chon").forEach(s => s.classList.remove("chon"));
@@ -204,6 +207,7 @@ function anhGhi(ds, chonDau = null) {
     });
   } finally { anhDangSua = false; }
   anhChon = chonDau === null ? null : {dau: chonDau, tep: tt.tep};
+  anhVungCat = null;
   khoaDong = null;
   capNhat();
   anhDanhDau();
@@ -224,17 +228,12 @@ function anhXoa() {
   bao("Đã xóa ảnh. Bấm Ctrl+Z để lấy lại. Lưu file thì ảnh mới được đưa vào Thùng rác.");
 }
 
-function anhDoiTiLe(r) {
-  const L = anhLenh();
-  if (!L) return;
-  const {c, chu} = L, so = anhSo(Math.min(1, Math.max(0.05, r)));
-  if (c.ten === "hinhgoc") {
-    anhGhi([{a: L.dau, b: L.cuoi, moi: `\\hinh[${so}]{${L.ref}}`}], L.dau);
-    return bao("Đã đổi \\hinhgoc thành \\hinh để chỉnh cỡ.");
-  }
+// Đoạn sửa để lệnh L nhận cỡ so (tỉ lệ độ rộng dòng): {a, b, moi}. Không dùng cho \hinhgoc.
+function anhDoanTiLe(L, so) {
+  const {c, chu} = L;
   if (c.ten === "includegraphics") {
     const w = `width=${so}\\linewidth`;
-    if (!L.opt) return anhGhi([{a: L.tenCuoi, b: L.tenCuoi, moi: `[${w}]`}], L.dau);
+    if (!L.opt) return {a: L.tenCuoi, b: L.tenCuoi, moi: `[${w}]`};
     const phan = [];
     let sau = 0, tu = 0;
     const opt = chu.slice(L.opt[0], L.opt[1]);
@@ -244,9 +243,28 @@ function anhDoiTiLe(r) {
       else if ((opt[i] === "," && !sau) || i === opt.length) { phan.push(opt.slice(tu, i)); tu = i + 1; }
     }
     const giu = phan.filter(p => p.trim() && !/^\s*(?:max\s+width|width|height|totalheight|scale)\s*=/.test(p));
-    return anhGhi([{a: L.opt[0], b: L.opt[1], moi: [w, ...giu.map(p => p.trim())].join(",")}], L.dau);
+    return {a: L.opt[0], b: L.opt[1], moi: [w, ...giu.map(p => p.trim())].join(",")};
   }
-  anhGhi(L.opt ? [{a: L.opt[0], b: L.opt[1], moi: so}] : [{a: L.tenCuoi, b: L.tenCuoi, moi: `[${so}]`}], L.dau);
+  return L.opt ? {a: L.opt[0], b: L.opt[1], moi: so} : {a: L.tenCuoi, b: L.tenCuoi, moi: `[${so}]`};
+}
+
+function anhDoiTiLe(r) {
+  const L = anhLenh();
+  if (!L) return;
+  const so = anhSo(Math.min(1, Math.max(0.05, r)));
+  if (L.c.ten === "hinhgoc") {
+    anhGhi([{a: L.dau, b: L.cuoi, moi: `\\hinh[${so}]{${L.ref}}`}], L.dau);
+    return bao("Đã đổi \\hinhgoc thành \\hinh để chỉnh cỡ.");
+  }
+  anhGhi([anhDoanTiLe(L, so)], L.dau);
+}
+
+// Nút − và + trên thanh công cụ ảnh: mỗi lần 5% độ rộng dòng.
+function anhBuocCo(huong) {
+  const L = anhLenh(), s = L && $("vung-dong").querySelector(`.anh-dong[data-dau="${anhChon.dau}"]`);
+  if (!s) return;
+  const rong = s.closest(".nd")?.clientWidth || 400, nay = L.ti ?? s.getBoundingClientRect().width / rong;
+  anhDoiTiLe(Math.round(nay * 20 + huong) / 20);
 }
 
 // kieu: "giua" hay "phai". File dùng mẫu tritoan thì đổi giữa \hinh và \hinhphai, file khác thì dùng center/flushright.
@@ -345,12 +363,15 @@ async function anhChonFile() {
   return new File([Uint8Array.from(atob(kq.du_lieu), c => c.charCodeAt(0))], kq.ten, {type: loai});
 }
 
-async function anhThayBang(file) {
+// giu: phần chiều rộng còn lại sau khi cắt, để cỡ ghi trong lệnh co theo, nội dung ảnh không bị phóng to.
+async function anhThayBang(file, giu = 1, loiNhan = "Đã thay ảnh. Ảnh cũ sẽ vào Thùng rác khi Lưu.") {
   try {
     const ref = await anhTaiLen(file), L = anhLenh();
     if (!L) return;
-    anhGhi([{a: L.refA[0], b: L.refA[1], moi: ref}], L.dau);
-    bao("Đã thay ảnh. Ảnh cũ sẽ vào Thùng rác khi Lưu.");
+    const ds = [{a: L.refA[0], b: L.refA[1], moi: ref}];
+    if (giu < 1 && L.ti && L.c.ten !== "hinhgoc") ds.push(anhDoanTiLe(L, anhSo(Math.max(0.05, L.ti * giu))));
+    anhGhi(ds, L.dau);
+    bao(loiNhan);
   } catch (e) { bao(e.message, true); }
 }
 
@@ -427,24 +448,35 @@ async function anhChenTuHop() {
   } catch (e) { bao(e.message, true); }
 }
 
-// ---------- Lớp nút nổi quanh ảnh đang chọn ----------
+// ---------- Lớp nổi quanh ảnh đang chọn: khung cắt và thanh nút ----------
+// Khung cắt ban đầu là cả ảnh, có tay nắm ở 4 cạnh và 4 góc. Kéo vào rồi Enter hoặc nút Cắt là xong, Esc bỏ.
+// Đổi cỡ ảnh dùng nút − và + trên thanh, để tay nắm ở cạnh và góc chỉ làm một việc là cắt.
 
-const ANH_NUT = [["thay", "Thay ảnh", "Chọn file khác, hoặc dán ảnh (Ctrl+V), hoặc kéo file thả vào ảnh"], ["giua", "Căn giữa", "Ảnh nằm giữa dòng"],
-  ["phai", "Bên phải đề", "Ảnh nằm bên phải chữ phía trên"], ["cat", "Cắt ảnh", "Kéo khung chọn vùng cần giữ, lưu thành ảnh mới"], ["code", "Sửa code", "Mở ô sửa dòng chứa ảnh"]];
+const ANH_NUT = [["cat", "Cắt", "Giữ lại phần trong khung (Enter)"], ["bo", "Bỏ cắt", "Trả khung về cả ảnh (Esc)"],
+  ["nho", "−", "Thu nhỏ ảnh 5% độ rộng dòng"], ["co", "", "Cỡ ảnh so với độ rộng dòng"], ["to", "+", "Phóng to ảnh 5% độ rộng dòng"],
+  ["thay", "Thay ảnh", "Chọn file khác, hoặc dán ảnh (Ctrl+V), hoặc kéo file thả vào ảnh"], ["giua", "Căn giữa", "Ảnh nằm giữa dòng"],
+  ["phai", "Bên phải đề", "Ảnh nằm bên phải chữ phía trên"], ["code", "Sửa code", "Mở ô sửa dòng chứa ảnh"]];
+const ANH_TAY = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+// Vùng cắt của ảnh đang chọn; chưa kéo thì là cả ảnh.
+const anhVungNay = () => (anhVungCat && anhVungCat.dau === anhChon?.dau ? anhVungCat : {x0: 0, y0: 0, x1: 1, y1: 1});
+const anhCoCat = () => { const v = anhVungNay(); return v.x1 - v.x0 < 0.999 || v.y1 - v.y0 < 0.999; };
 
 function anhTaoLop() {
   if (anhLop) return anhLop;
   const l = anhLop = document.createElement("div");
   l.id = "anh-lop";
   l.hidden = true;
-  l.innerHTML = '<div class="anh-khung"></div>' + ["tl", "tr", "bl", "br"].map(g => `<span class="anh-goc" data-g="${g}"></span>`).join("") + '<div class="anh-thanh" role="toolbar" aria-label="Công cụ ảnh"></div>';
+  l.innerHTML = '<div class="anh-che"><div class="anh-toi"></div></div><div class="anh-vung">' +
+    ANH_TAY.map(g => `<span class="anh-tay" data-g="${g}" title="Kéo để cắt ảnh"></span>`).join("") + '</div><div class="anh-thanh" role="toolbar" aria-label="Công cụ ảnh"></div>';
   const thanh = l.lastChild;
   for (const [ma, ten, goiY] of ANH_NUT) {
-    const b = document.createElement("button");
-    b.type = "button";
+    const b = document.createElement(ma === "co" ? "span" : "button");
+    if (ma !== "co") b.type = "button";
     b.dataset.viec = ma;
     b.textContent = ten;
     b.title = goiY;
+    if (ma === "nho" || ma === "to") b.setAttribute("aria-label", goiY);
     thanh.append(b);
   }
   const xoa = document.createElement("button");
@@ -457,7 +489,7 @@ function anhTaoLop() {
   thanh.append(xoa);
   thanh.addEventListener("click", e => {
     const viec = e.target.closest("button")?.dataset.viec;
-    if (viec) ({thay: anhThay, giua: () => anhCan("giua"), phai: () => anhCan("phai"), cat: anhCat, code: anhSuaCode, xoa: anhXoa})[viec]();
+    if (viec) ({cat: anhCat, bo: anhBoCat, nho: () => anhBuocCo(-1), to: () => anhBuocCo(1), thay: anhThay, giua: () => anhCan("giua"), phai: () => anhCan("phai"), code: anhSuaCode, xoa: anhXoa})[viec]();
   });
   l.addEventListener("pointerdown", anhBatDauKeo);
   document.body.append(l);
@@ -467,137 +499,77 @@ function anhTaoLop() {
 function anhVeLop() {
   const s = anhChon && anhChon.tep === tt.tep && tt.cheDo === "dong" && !$("vung-dong").hidden ? $("vung-dong").querySelector(`.anh-dong[data-dau="${anhChon.dau}"]`) : null;
   if (!s) { if (anhLop) anhLop.hidden = true; return; }
-  const l = anhTaoLop(), r = s.getBoundingClientRect(), v = $("vung-dong").getBoundingClientRect();
+  const l = anhTaoLop(), hinh = s.querySelector("img, canvas"), r = (hinh || s).getBoundingClientRect(), v = $("vung-dong").getBoundingClientRect();
   if (r.bottom < v.top + 12 || r.top > v.bottom - 12) { l.hidden = true; return; }
   l.hidden = false;
   Object.assign(l.style, {left: `${r.left}px`, top: `${r.top}px`, width: `${Math.max(r.width, 24)}px`, height: `${Math.max(r.height, 24)}px`});
   l.classList.toggle("duoi", r.top - v.top < 46);
+  l.classList.toggle("thieu", !hinh);
+  const c = anhVungNay(), cat = anhCoCat(), pt = x => `${+(x * 100).toFixed(3)}%`;
+  for (const o of l.querySelectorAll(".anh-toi, .anh-vung")) Object.assign(o.style, {left: pt(c.x0), top: pt(c.y0), width: pt(c.x1 - c.x0), height: pt(c.y1 - c.y0)});
+  l.classList.toggle("dang-cat", cat);
   const L = anhLenh(), can = L ? anhCanHienTai(L) : "";
   l.querySelectorAll("[data-viec=giua],[data-viec=phai]").forEach(b => b.setAttribute("aria-pressed", b.dataset.viec === can));
-  l.querySelector("[data-viec=cat]").disabled = s.classList.contains("thieu");
-  l.classList.toggle("khong-doi-co", s.classList.contains("thieu"));
+  l.querySelector("[data-viec=co]").textContent = L?.ti ? `${Math.round(L.ti * 100)}%` : "Cỡ thật";
 }
 
-// Kéo núm ở góc để đổi cỡ: cỡ theo tỉ lệ độ rộng dòng, làm tròn 0.05 khi thả.
+// Kéo tay nắm để thu, nới vùng cắt; kéo bên trong khung đã thu để dời khung.
 function anhBatDauKeo(e) {
-  const g = e.target.closest?.(".anh-goc");
-  const s = anhChon && $("vung-dong").querySelector(`.anh-dong[data-dau="${anhChon.dau}"]`);
-  if (!g || !s || e.button !== 0) return;
+  const tay = e.target.closest?.(".anh-tay"), trong = !tay && e.target.closest?.(".anh-vung");
+  if (!(tay || trong) || e.button !== 0 || !anhChon) return;
   e.preventDefault();
-  const nd = s.closest(".nd"), ref = Math.max(40, nd ? nd.clientWidth : 400), r0 = s.getBoundingClientRect(), x0 = e.clientX;
-  const dau = g.dataset.g[1] === "r" ? 1 : -1, nhan = s.classList.contains("anh-giua") ? 2 : 1;
-  let ti = Math.min(1, r0.width / ref);
+  const r = anhLop.getBoundingClientRect(), g = tay?.dataset.g || "", v0 = {...anhVungNay()}, x0 = e.clientX, y0 = e.clientY;
+  const nhoX = Math.min(1, 12 / r.width), nhoY = Math.min(1, 12 / r.height), kep = (v, a, b) => Math.min(b, Math.max(a, v));
   const di = ev => {
-    ti = Math.min(1, Math.max(0.05, (r0.width + dau * nhan * (ev.clientX - x0)) / ref));
-    s.style.setProperty("--ti", ti);
-    s.classList.add("co-ti");
+    if (!anhChon) return;
+    const dx = (ev.clientX - x0) / r.width, dy = (ev.clientY - y0) / r.height, v = {...v0, dau: anhChon.dau};
+    if (g) {
+      if (g.includes("w")) v.x0 = kep(v0.x0 + dx, 0, v0.x1 - nhoX);
+      if (g.includes("e")) v.x1 = kep(v0.x1 + dx, v0.x0 + nhoX, 1);
+      if (g.includes("n")) v.y0 = kep(v0.y0 + dy, 0, v0.y1 - nhoY);
+      if (g.includes("s")) v.y1 = kep(v0.y1 + dy, v0.y0 + nhoY, 1);
+    } else {
+      const mx = kep(dx, -v0.x0, 1 - v0.x1), my = kep(dy, -v0.y0, 1 - v0.y1);
+      Object.assign(v, {x0: v0.x0 + mx, x1: v0.x1 + mx, y0: v0.y0 + my, y1: v0.y1 + my});
+    }
+    anhVungCat = v;
     anhVeLop();
   };
   const xong = ev => {
     removeEventListener("pointermove", di);
     removeEventListener("pointerup", xong);
     removeEventListener("pointercancel", xong);
-    if (ev.type === "pointercancel") return anhDanhDau();
-    anhDoiTiLe(Math.round(ti * 20) / 20);
+    if (ev.type === "pointercancel") anhBoCat();
   };
   addEventListener("pointermove", di);
   addEventListener("pointerup", xong);
   addEventListener("pointercancel", xong);
 }
 
-// ---------- Cắt ảnh ----------
-
-// Hiện ảnh to trong khung, người dùng kéo chọn vùng. Trả về {x, y, w, h} theo điểm ảnh của nguồn, hoặc null nếu bỏ.
-function anhHopCat(nguon) {
-  return new Promise(ok => {
-    const W = nguon.width, H = nguon.height, tl = Math.min(1, innerWidth * 0.86 / W, innerHeight * 0.68 / H);
-    const lop = document.createElement("div");
-    lop.id = "anh-cat";
-    lop.innerHTML = '<div class="anh-cat-hop" role="dialog" aria-modal="true" aria-label="Cắt ảnh"><p>Kéo chuột trên ảnh để chọn vùng cần giữ. Kéo góc để chỉnh, kéo bên trong để dời.</p>' +
-      '<div class="anh-cat-khung"><div class="anh-cat-vung" hidden></div></div><div class="nut-sua"><button class="chinh" type="button" disabled>Cắt và dùng ảnh này</button><button type="button">Bỏ</button></div></div>';
-    const khung = lop.querySelector(".anh-cat-khung"), vung = lop.querySelector(".anh-cat-vung"), [dong, bo] = lop.querySelectorAll("button");
-    nguon.style.width = `${Math.round(W * tl)}px`;
-    nguon.style.height = `${Math.round(H * tl)}px`;
-    khung.prepend(nguon);
-    const gioi = {w: Math.round(W * tl), h: Math.round(H * tl)};
-    let r = null, che = null;  // r: {x0, y0, x1, y1} theo điểm ảnh của khung
-    const cat = (v, a, b) => Math.min(b, Math.max(a, v));
-    const hop = () => r && {x: Math.min(r.x0, r.x1), y: Math.min(r.y0, r.y1), w: Math.abs(r.x1 - r.x0), h: Math.abs(r.y1 - r.y0)};
-    const ve = () => {
-      const h = hop(), tot = !!h && h.w >= 8 && h.h >= 8;
-      vung.hidden = !h;
-      if (h) Object.assign(vung.style, {left: `${h.x}px`, top: `${h.y}px`, width: `${h.w}px`, height: `${h.h}px`});
-      dong.disabled = !tot;
-    };
-    const diem = e => { const b = khung.getBoundingClientRect(); return {x: cat(e.clientX - b.left, 0, gioi.w), y: cat(e.clientY - b.top, 0, gioi.h)}; };
-    khung.onpointerdown = e => {
-      e.preventDefault();
-      khung.setPointerCapture(e.pointerId);
-      const p = diem(e), h = hop();
-      che = {kieu: "moi", p};
-      if (h) {
-        const gan = (a, b) => Math.abs(p.x - a) < 14 && Math.abs(p.y - b) < 14;
-        const goc = [[h.x, h.y, h.x + h.w, h.y + h.h], [h.x + h.w, h.y, h.x, h.y + h.h], [h.x, h.y + h.h, h.x + h.w, h.y], [h.x + h.w, h.y + h.h, h.x, h.y]].find(c => gan(c[0], c[1]));
-        if (goc) { r = {x0: goc[2], y0: goc[3], x1: p.x, y1: p.y}; che = {kieu: "goc"}; }
-        else if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) che = {kieu: "dom", p, h};
-      }
-      if (che.kieu === "moi") r = {x0: p.x, y0: p.y, x1: p.x, y1: p.y};
-      ve();
-    };
-    khung.onpointermove = e => {
-      if (!che) return;
-      const p = diem(e);
-      if (che.kieu === "dom") {
-        const x = cat(che.h.x + p.x - che.p.x, 0, gioi.w - che.h.w), y = cat(che.h.y + p.y - che.p.y, 0, gioi.h - che.h.h);
-        r = {x0: x, y0: y, x1: x + che.h.w, y1: y + che.h.h};
-      } else { r.x1 = p.x; r.y1 = p.y; }
-      ve();
-    };
-    khung.onpointerup = khung.onpointercancel = () => { che = null; const h = hop(); if (h && (h.w < 8 || h.h < 8)) { r = null; ve(); } };
-    const dongHop = kq => { removeEventListener("keydown", phim, true); lop.remove(); ok(kq); };
-    const phim = e => {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dongHop(null); }
-      else if (e.key === "Enter" && !dong.disabled) { e.preventDefault(); e.stopPropagation(); dong.click(); }
-    };
-    dong.onclick = () => { const h = hop(); dongHop({x: Math.round(h.x / tl), y: Math.round(h.y / tl), w: Math.min(W, Math.round(h.w / tl)), h: Math.min(H, Math.round(h.h / tl))}); };
-    bo.onclick = () => dongHop(null);
-    lop.addEventListener("pointerdown", e => { if (e.target === lop) dongHop(null); });
-    addEventListener("keydown", phim, true);
-    document.body.append(lop);
-    dong.focus();
-  });
+function anhBoCat() {
+  anhVungCat = null;
+  anhVeLop();
 }
 
+// ---------- Cắt ảnh ----------
+
+// Cắt trên ảnh gốc đủ độ phân giải (PDF thì vẽ ra ảnh lớn), lưu thành ảnh mới; Ctrl+Z đưa lại ảnh cũ.
 async function anhCat() {
-  const L = anhLenh(), s = L && $("vung-dong").querySelector(`.anh-dong[data-dau="${anhChon.dau}"]`);
-  if (!L || !s || s.classList.contains("thieu")) return;
+  const L = anhLenh(), v = {...anhVungNay()};
+  if (!L || !anhCoCat() || anhDangCat) return;
+  anhDangCat = true;
   try {
-    const n = await anhLay(anhUrl(L.ref)), nguon = document.createElement("canvas");
-    if (n.url) {
-      const bm = await createImageBitmap(n.blob);
-      nguon.width = bm.width;
-      nguon.height = bm.height;
-      nguon.getContext("2d").drawImage(bm, 0, 0);
-    } else {
-      const c = await anhVe(n, Math.min(4, 3000 / (await n.pdf.getPage(1)).getViewport({scale: 1}).width));
-      nguon.width = c.width;
-      nguon.height = c.height;
-      nguon.getContext("2d").drawImage(c, 0, 0);
-    }
-    const goc = document.createElement("canvas");
-    goc.width = nguon.width;
-    goc.height = nguon.height;
-    goc.getContext("2d").drawImage(nguon, 0, 0);
-    const v = await anhHopCat(nguon);
-    if (!v) return;
-    const ra = document.createElement("canvas");
-    ra.width = v.w;
-    ra.height = v.h;
-    ra.getContext("2d").drawImage(goc, v.x, v.y, v.w, v.h, 0, 0, v.w, v.h);
+    const n = await anhLay(anhUrl(L.ref)), goc = document.createElement("canvas");
+    const ve = n.url ? await createImageBitmap(n.blob) : await anhVe(n, Math.min(4, 3000 / (await n.pdf.getPage(1)).getViewport({scale: 1}).width));
+    const x = Math.round(v.x0 * ve.width), y = Math.round(v.y0 * ve.height), w = Math.max(1, Math.round(v.x1 * ve.width) - x), h = Math.max(1, Math.round(v.y1 * ve.height) - y);
+    goc.width = w;
+    goc.height = h;
+    goc.getContext("2d").drawImage(ve, x, y, w, h, 0, 0, w, h);
     const jpg = n.url && n.blob.type === "image/jpeg";
-    const blob = await anhCanvasRa(ra, jpg ? "image/jpeg" : "image/png", 0.92);
-    await anhThayBang(new File([blob], jpg ? "cat.jpg" : "cat.png", {type: blob.type}));
-  } catch (e) { bao(e.message, true); }
+    const blob = await anhCanvasRa(goc, jpg ? "image/jpeg" : "image/png", 0.92);
+    if (anhChon?.dau !== L.dau) return;  // trong lúc chờ đã chọn ảnh khác
+    await anhThayBang(new File([blob], jpg ? "cat.jpg" : "cat.png", {type: blob.type}), v.x1 - v.x0, "Đã cắt ảnh. Bấm Ctrl+Z để lấy lại.");
+  } catch (e) { bao(e.message, true); } finally { anhDangCat = false; }
 }
 
 // ---------- Nối sự kiện ----------
@@ -619,18 +591,20 @@ $("vung-dong").addEventListener("click", e => {
   const d = tt.dong[thuTu], c = d && anhTim(soan.getValue().slice(d.dau, d.cuoi))[n];
   if (!c) return;
   if (typeof keoBoChon === "function") keoBoChon();
+  if (anhChon?.dau !== d.dau + c.dau) anhVungCat = null;
   anhChon = {dau: d.dau + c.dau, tep: tt.tep};
   anhDanhDau();
 }, true);
 
 // Bấm ra ngoài ảnh và các nút của nó thì bỏ chọn.
 document.addEventListener("pointerdown", e => {
-  if (anhChon && !e.target.closest?.(".anh-dong, #anh-lop, #anh-cat")) anhBoChon();
+  if (anhChon && !e.target.closest?.(".anh-dong, #anh-lop")) anhBoChon();
 }, true);
 
 document.addEventListener("keydown", e => {
-  if (!anhChon || e.target.closest?.("input, textarea, select, dialog, .CodeMirror, #anh-cat") || document.querySelector(".bang-menu")) return;
-  if (e.key === "Escape") anhBoChon();
+  if (!anhChon || e.target.closest?.("input, textarea, select, dialog, .CodeMirror") || document.querySelector(".bang-menu")) return;
+  if (e.key === "Escape") { if (anhCoCat()) anhBoCat(); else anhBoChon(); }
+  else if (e.key === "Enter" && anhCoCat()) { e.preventDefault(); anhCat(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.altKey) { e.preventDefault(); anhXoa(); }
 });
 

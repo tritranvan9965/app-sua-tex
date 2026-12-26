@@ -239,10 +239,10 @@ function phanTichFile(chu, sty = "") {
         vt = het;
         return;
       }
-      let c = m.indexOf("\n", d);
-      if (c < 0 || c > het) c = het;
       let dau = d;
-      while (/\s/.test(chu[dau])) dau++;
+      while (/\s/.test(chu[dau])) dau++;  // d có thể là dòng trống phía trên tiêu đề
+      let c = m.indexOf("\n", dau);
+      if (c < 0 || c > het) c = het;
       const ch = chu.slice(dau, c).trimEnd();
       if (ch.length > 100) {  // câu dài bắt đầu bằng chữ đó, không phải tiêu đề
         them({loai: "tu-do", dau: d, cuoi: het}, () => quetVung(chu, d, het, "de", dong));
@@ -388,6 +388,7 @@ function veKhoi(k) {
     if (typeof keoGanNut === "function") keoGanNut(k, dau);
     o.append(dau);
   }
+  if (k.loai === "tu-do" || k.loai === "muc") o.setAttribute("aria-label", k.loai === "muc" ? "Tiêu đề" : "Đoạn chữ");
   let phan = "de";
   const anGiai = anDapAn() && !tt.giaiMo.has(k.i);
   for (let i = k.tu; i < k.den; i++) {
@@ -406,6 +407,7 @@ function veKhoi(k) {
     phan = d.phan;
     o.append(nutDong(chu, d, i));
   }
+  if ((k.loai === "tu-do" || k.loai === "muc") && typeof keoGanNut === "function") keoGanNut(k, o);
   caoKhoi.set(chu.slice(k.dau, k.cuoi), o.offsetHeight);
 }
 
@@ -590,7 +592,7 @@ $("vung-dong").addEventListener("mousedown", e => {
 });
 
 $("vung-dong").addEventListener("click", e => {
-  if (e.target.closest?.(".sua, .giai-an, .dau-file, .keo-tay, .keo-xoa")) return;
+  if (e.target.closest?.(".sua, .giai-an, .dau-file, .keo-tay, .keo-xoa, .keo-noi")) return;
   const nut = e.target.closest?.(".dong[data-thu-tu]");
   if (nut && e.detail >= 2) return moDong(+nut.dataset.thuTu);  // bấm đúp: sửa dòng
   const o = e.target.closest?.(".khoi"), k = o && tt.khoi[+o.dataset.i];
@@ -602,7 +604,7 @@ $("vung-dong").addEventListener("click", e => {
 
 document.addEventListener("keydown", e => {
   if (!tdConTro || tt.cheDo !== "dong" || $("vung-dong").hidden || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  if (e.target.closest?.("input, textarea, select, dialog, .CodeMirror, #anh-cat") || document.querySelector(".bang-menu") || tt.dangSua || !keoCoThe()) return;
+  if (e.target.closest?.("input, textarea, select, dialog, .CodeMirror") || document.querySelector(".bang-menu") || tt.dangSua || !keoCoThe()) return;
   if (e.key === "Escape") { tdConTro = null; tdVeConTro(); return; }
   if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
   tdChotConTro();

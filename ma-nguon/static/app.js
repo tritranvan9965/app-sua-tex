@@ -356,22 +356,25 @@ function capNhat() {
   danhDauBai();
 }
 
-// Mỗi tiêu đề, lý thuyết, bài, câu là một hàng. Khối khác bản lúc mở file thì hiện màu đỏ.
+// Mỗi tiêu đề, lý thuyết, bài, câu, đoạn chữ là một hàng. Khối khác bản lúc mở file thì hiện màu đỏ.
 function veMucLuc(chu) {
   if (tt.chuGoc !== chuGocDaTach) {
     chuGocDaTach = tt.chuGoc;
     tapGoc = new Set(tt.tep?.la_tex ? phanTichFile(tt.chuGoc, tt.tep.mau_sty).khoi.map(k => tt.chuGoc.slice(k.dau, k.cuoi)) : []);
   }
-  const ds = tt.khoi.filter(k => k.loai !== "tu-do");
-  if (document.body.classList.contains("khong-bai") === !!ds.length) {
-    document.body.classList.toggle("khong-bai", !ds.length);
+  const coMuc = tt.khoi.some(k => k.loai !== "tu-do");  // file không chia bài thì không cần lề
+  if (document.body.classList.contains("khong-bai") === coMuc) {
+    document.body.classList.toggle("khong-bai", !coMuc);
     apBoCuc();
   }
-  $("ds-bai").replaceChildren(...ds.map(k => {
-    const li = document.createElement("li"), b = document.createElement("button");
-    const ten = k.loai === "muc" ? [k.nhan, k.ten].filter(Boolean).join(" ") : k.nhan;
+  // Mỗi khối một hàng, đúng thứ tự tt.khoi (keo-khoi.js chọn, kéo thả theo đó).
+  $("ds-bai").replaceChildren(...(coMuc ? tt.khoi : []).map(k => {
+    const li = document.createElement("li"), b = document.createElement("button"), trich = k.loai === "muc" ? "" : keoTrich(chu, k);
+    const ten = k.loai === "muc" ? [k.nhan, k.ten].filter(Boolean).join(" ") : k.nhan || "Đoạn chữ";
     b.textContent = ten;
-    b.title = k.id ? `${ten} (${k.id})` : ten;
+    if (trich) b.append(Object.assign(document.createElement("small"), {textContent: trich}));
+    b.title = [k.id ? `${ten} (${k.id})` : ten, trich].filter(Boolean).join("\n");
+    b.type = "button";
     b.dataset.i = k.i;
     b.className = `muc-${k.loai}${k.loai === "muc" ? ` cap-${k.cap}` : ""}`;
     if (!tapGoc.has(chu.slice(k.dau, k.cuoi))) b.classList.add("da-sua");
@@ -379,6 +382,7 @@ function veMucLuc(chu) {
     li.append(b);
     return li;
   }));
+  keoVeChon();
   tt.hienTai = null;
   $("vi-tri-bai").textContent = "";  // danhDauBai chỉ ghi lại khi có bài, không có thì phải tự xoá chữ của file trước
 }
