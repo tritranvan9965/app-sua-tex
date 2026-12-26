@@ -1,6 +1,7 @@
 """Lõi của app sửa .tex: đọc câu, lập danh mục, ghi file có sao lưu. Không phụ thuộc giao diện."""
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -198,35 +199,35 @@ def mo_duong(p: Path) -> dict:
 THU_MUC_PHU = re.compile(r"_?(sao-luu(-app)?|log|logs|tmp|temp|cache|build|__pycache__)", re.I)  # sao lưu, nhật ký, file tạm: không cần hiện
 
 
-def la_tep(p: Path) -> bool:
-    try:
-        return p.is_file()
-    except OSError:
-        return True
-
-
 def quet_thu_muc(thu_muc: Path, duoi=DUOI_SUA) -> dict:
-    con = []
+    """Cây file của một thư mục, bỏ thư mục không có file cần hiện. Dùng os.scandir: Windows trả luôn loại file khi liệt kê,
+    không phải hỏi ổ đĩa thêm lần nào cho mỗi file (thư mục OneDrive chục nghìn file thì nhanh hơn khoảng 5 lần)."""
+    return {"ten": thu_muc.name, "duong": str(thu_muc), "thu_muc": True, "con": _quet(str(thu_muc), duoi)}
+
+
+def _quet(thu_muc: str, duoi) -> list:
+    ds = []
     try:
-        ds = sorted(thu_muc.iterdir(), key=lambda v: (la_tep(v), v.name.lower()))
+        with os.scandir(thu_muc) as it:
+            for e in it:
+                if e.name.startswith((".", "~")) or e.name.endswith("_hinh"):  # thư mục ẩn, file tạm của Word; thư mục "_..." của người dùng vẫn hiện
+                    continue
+                try:
+                    ds.append((not e.is_dir(), e.name.lower(), e))
+                except OSError:  # file giữ chỗ OneDrive hỏng (WinError 4393): bỏ qua file đó, không làm hỏng cả cây
+                    continue
     except OSError:  # mở nhanh có thể gặp thư mục hệ thống không được đọc
-        ds = []
-    for x in ds:
-        if x.name.startswith((".", "~")) or x.name.endswith("_hinh"):  # thư mục ẩn, file tạm của Word; thư mục "_..." của người dùng vẫn hiện
-            continue
-        try:
-            la_tm = x.is_dir()
-        except OSError:  # file giữ chỗ OneDrive hỏng (WinError 4393): bỏ qua file đó, không làm hỏng cả cây
-            continue
-        if la_tm and THU_MUC_PHU.fullmatch(x.name):
-            continue
-        if la_tm:
-            nut = quet_thu_muc(x, duoi)
-            if nut["con"]:
-                con.append(nut)
-        elif x.suffix.lower() in duoi:
-            con.append({"ten": x.name, "duong": str(x)})
-    return {"ten": thu_muc.name, "duong": str(thu_muc), "thu_muc": True, "con": con}
+        return []
+    con = []
+    for la_tep, _, e in sorted(ds, key=lambda v: v[:2]):
+        if not la_tep:
+            if not THU_MUC_PHU.fullmatch(e.name):
+                trong = _quet(e.path, duoi)
+                if trong:
+                    con.append({"ten": e.name, "duong": e.path, "thu_muc": True, "con": trong})
+        elif os.path.splitext(e.name)[1].lower() in duoi:
+            con.append({"ten": e.name, "duong": e.path})
+    return con
 
 
 def cay_du_an(da: dict) -> list:
