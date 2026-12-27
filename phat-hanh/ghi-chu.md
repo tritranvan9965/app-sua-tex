@@ -1,9 +1,14 @@
-## TriTeX 1.2.16
+## TriTeX 1.2.18
 
-Mẫu tritoan:
+Theo dòng:
 
-- **Bỏ danh mục**: mỗi file tự khai tên ngay sau `\begin{document}`:
-  `\dattenbo{tên bộ}` (đầu trang phải), `\dattentailieu[tên ngắn]{tên chương/chuyên đề}`, `\tieude{\tentailieu}{Bài 1. ...}`.
-  File còn `\loai`, `\chuong`, `\chuyende`, `\dmuc` báo lỗi "Da bo danh muc" kèm cách sửa (xem *Đổi file cũ* trong Hướng dẫn soạn bài).
-- **`toan_thpt`**: bài tự luận `bt` in "Câu n", đếm chung với trắc nghiệm, đúng sai, trả lời ngắn; sang `\dang` mới đếm lại từ 1.
-- Hướng dẫn soạn bài và các file ví dụ cập nhật theo cách khai mới.
+- Mỗi câu, bài, ví dụ, khối lý thuyết là một thẻ riêng.
+- Khối nào cũng xóa được. Tiêu đề mục: chọn "xóa cả mục" hoặc "chỉ xóa tiêu đề".
+- Thanh mục lục bên trái hiện vài chữ đầu mỗi khối; chọn nhiều (Ctrl, Shift), kéo thả, xóa ngay tại đó.
+- Bấm vào ảnh là cắt được ngay (kéo tay nắm, Enter). Đổi cỡ ảnh bằng nút − và +.
+- Ctrl+Z hoạt động cả khi không đang gõ trong ô chữ.
+
+Tốc độ:
+
+- Mở app nhanh hơn, nhất là khi đang mở nhiều thư mục lớn.
+- Biên dịch lại và xuất PDF nhanh hơn; xuất bản GV và HS chạy song song.
