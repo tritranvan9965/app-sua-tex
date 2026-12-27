@@ -49,19 +49,37 @@ def chep_them(da: dict, tam: Path):
 
 
 def tim_mau(thu_muc: Path) -> dict:
-    """Các file .sty, .cls gần file .tex: tìm từ thư mục chứa nó đi ngược lên, mỗi nấc xuống tối đa 3 tầng."""
+    """Các file .sty, .cls gần file .tex: tìm từ thư mục chứa nó đi ngược lên, mỗi nấc xuống tối đa 3 tầng.
+    Tự duyệt bằng os.scandir (thứ tự như os.walk) vì os.walk hỏi ổ đĩa thêm một lần cho mỗi thư mục con, chậm gấp đôi."""
     thay, da_qua, so_thu_muc = {}, set(), 0
+
+    def duyet(noi: str, sau: int):
+        nonlocal so_thu_muc
+        con, tep = [], []
+        try:
+            with os.scandir(noi) as it:
+                for e in it:
+                    try:
+                        la_tm = e.is_dir()
+                    except OSError:
+                        la_tm = False
+                    (con if la_tm else tep).append(e)
+        except OSError:
+            return
+        so_thu_muc += 1
+        if so_thu_muc > MAX_THU_MUC or noi in da_qua:
+            return
+        da_qua.add(noi)
+        for e in tep:
+            if e.name.lower().endswith((".sty", ".cls")):
+                thay.setdefault(e.name, Path(noi))
+        if sau < 3:
+            for e in con:
+                if not e.name.startswith((".", "_")) and not e.is_symlink():
+                    duyet(e.path, sau + 1)
+
     for cha in [thu_muc, *list(thu_muc.parents)[:4]]:
-        for noi, con, tep in os.walk(cha):
-            so_thu_muc += 1
-            if so_thu_muc > MAX_THU_MUC or noi in da_qua:
-                con[:] = []
-                continue
-            da_qua.add(noi)
-            con[:] = [] if len(Path(noi).relative_to(cha).parts) >= 3 else [x for x in con if not x.startswith((".", "_"))]
-            for ten in tep:
-                if ten.lower().endswith((".sty", ".cls")):
-                    thay.setdefault(ten, Path(noi))
+        duyet(str(cha), 0)
     return thay
 
 
@@ -252,6 +270,69 @@ def bo_loi_giai(chu: str, them: tuple = ()) -> str:
     return MOI_TRUONG_LOI_GIAI.sub(lambda m: "\n" * m.group(0).count("\n"), chu)
 
 
+# File LaTeX ghi ra rồi lượt sau đọc lại: còn khác lúc đầu lượt thì mục lục, tham chiếu, số trang chưa chắc đúng.
+DUOI_PHU = {".aux", ".toc", ".out", ".lof", ".lot", ".loa", ".nav", ".snm", ".thm"}
+
+
+def doc_phu(tam: Path) -> dict:
+    """{đường dẫn tính từ tam: nội dung} các file phụ."""
+    return {f.relative_to(tam).as_posix(): f.read_bytes() for f in tam.rglob("*") if f.suffix.lower() in DUOI_PHU and f.is_file()}
+
+
+def kho_phu(tex: Path, ban: str) -> Path:
+    """Nơi giữ file phụ của lần biên dịch thành công trước (theo file và bản), ở thư mục tạm của máy."""
+    return loi.duong_nhap(tex, ban).with_suffix(".phu")
+
+
+def nap_phu(kho: Path, tam: Path) -> bool:
+    co = False
+    try:
+        for f in kho.rglob("*"):
+            if f.is_file() and f.suffix.lower() in DUOI_PHU:
+                dich = tam / f.relative_to(kho)
+                if not dich.exists():
+                    dich.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(f, dich)
+                    co = True
+    except OSError:
+        pass
+    return co
+
+
+def cat_phu(kho: Path, phu: dict):
+    try:
+        shutil.rmtree(kho, ignore_errors=True)
+        for ten, nd in phu.items():
+            (kho / ten).parent.mkdir(parents=True, exist_ok=True)
+            (kho / ten).write_bytes(nd)
+    except OSError:
+        pass  # chỉ để lần sau nhanh hơn
+
+
+def chay_xelatex(tam: Path, co_san: bool) -> tuple:
+    """Chạy đủ số lượt để mục lục và tham chiếu đúng, trả về (xong, nhật ký).
+    Dừng khi một lượt ghi file phụ ra y như lúc đọc vào, tối đa 3 lượt. Có file phụ lần trước (co_san) thì thường một lượt là đủ.
+    Chưa có: ít nhất hai lượt, lượt đầu không xuất PDF vì chắc chắn còn lượt sau."""
+    pdf, log = tam / f"{TEN_CHINH}.pdf", tam / f"{TEN_CHINH}.log"
+    truoc = doc_phu(tam)
+    for luot in range(3):
+        them = ["-no-pdf"] if luot == 0 and not co_san else []
+        pdf.unlink(missing_ok=True)
+        subprocess.run(["xelatex", *them, "-interaction=nonstopmode", "-halt-on-error", f"{TEN_CHINH}.tex"], cwd=tam,
+                       capture_output=True, timeout=MOI_LUOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        chu_log = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        # Kiểm tra "Output written": MiKTeX có lúc đổ vỡ mà vẫn để lại một PDF hỏng.
+        co_loi = bool(re.search(r"^! ", chu_log, re.M))
+        xong = "Output written" in chu_log and not co_loi and (bool(them) or pdf.exists())
+        if co_loi:
+            return False, chu_log  # lỗi LaTeX thì chạy nữa cũng vậy
+        sau = doc_phu(tam)
+        if xong and not them and sau == truoc and not re.search(r"Rerun to get|Please \(?re\)?run", chu_log):
+            break
+        truoc = sau
+    return xong, chu_log
+
+
 def bien_dich(tex: Path, chu: str, ban: str, dich: Path = None) -> tuple:
     """Trả về (được hay không, nhật ký). File có documentclass thì dịch thẳng, file mảnh thì bọc trước.
     dich là nơi ghi PDF; không nêu thì ghi vào đường thành phẩm, mặc định là cạnh file .tex."""
@@ -273,20 +354,24 @@ def bien_dich(tex: Path, chu: str, ban: str, dich: Path = None) -> tuple:
             than = bo_loi_giai(than, (da["cau"]["loi_giai"],))  # mẫu không biết \BANHS: tự bỏ lời giải khỏi bản tạm để biên dịch
         # Lệnh chọn bản để cùng dòng đầu, để số dòng trong báo lỗi vẫn khớp file gốc.
         (tam / f"{TEN_CHINH}.tex").write_text(lenh_ban + than, encoding="utf-8")
+        kho = kho_phu(tex, ban)
+        san_co = set(doc_phu(tam))  # file phụ nằm sẵn trong nguồn (hiếm), không phải do lần biên dịch trước
+        co_san = nap_phu(kho, tam)
         try:
-            for _ in range(2):  # lượt hai để mục lục và tham chiếu đúng
-                subprocess.run(["xelatex", "-interaction=nonstopmode", "-halt-on-error", f"{TEN_CHINH}.tex"], cwd=tam,
-                               capture_output=True, timeout=MOI_LUOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            xong, chu_log = chay_xelatex(tam, co_san)
+            if not xong and co_san:  # file phụ cũ có thể làm hỏng lượt này: bỏ đi, biên dịch lại từ đầu như lần đầu
+                for ten in set(doc_phu(tam)) - san_co:
+                    (tam / ten).unlink()
+                xong, chu_log = chay_xelatex(tam, False)
         except FileNotFoundError:
             return False, "Máy này chưa cài xelatex nên chưa xuất được PDF."
         except subprocess.TimeoutExpired:
             return False, "xelatex chạy quá lâu nên đã dừng. Kiểm tra file .tex rồi xuất lại."
-        pdf, log = tam / f"{TEN_CHINH}.pdf", tam / f"{TEN_CHINH}.log"
-        chu_log = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-        # Kiểm tra "Output written": MiKTeX có lúc đổ vỡ mà vẫn để lại một PDF hỏng.
-        if not (pdf.exists() and "Output written" in chu_log and not re.search(r"^! ", chu_log, re.M)):
+        pdf = tam / f"{TEN_CHINH}.pdf"
+        if not xong:
             ghi_chu = "" if du else "\nThư mục quá lớn nên app không chép hết file kèm theo sang chỗ biên dịch."
             return False, loi.tru_dong(trich_log(chu_log), lech) + ghi_chu
+        cat_phu(kho, {t: nd for t, nd in doc_phu(tam).items() if t not in san_co})
         dich.parent.mkdir(parents=True, exist_ok=True)
         try:
             shutil.copy(pdf, dich)

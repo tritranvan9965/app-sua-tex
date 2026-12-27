@@ -82,9 +82,18 @@ function veThuMuc(nut, moRong, goc) {
     t.textContent = "Chưa có file";
     md.append(t);
   } else {
-    const ul = document.createElement("ul");
-    nut.con.forEach(c => ul.append(veNut(c, false, goc)));
-    md.append(ul);
+    // Thư mục đang đóng thì chưa dựng các dòng bên trong: cả chục nghìn file mà dựng hết thì mở app chậm hẳn.
+    let daDung = false;
+    const dung = () => {
+      if (daDung || !md.open) return false;
+      daDung = true;
+      const ul = document.createElement("ul");
+      nut.con.forEach(c => ul.append(veNut(c, false, goc)));
+      md.append(ul);
+      return true;
+    };
+    dung();
+    md.addEventListener("toggle", () => { if (dung()) danhDauCay(); });
   }
   return md;
 }
@@ -658,11 +667,9 @@ async function xuatDung() {
   if (coThayDoi()) return;
   const cacBan = tt.banMacDinh ? [tt.ban] : tt.dsBan.length ? tt.dsBan : [""];  // không khai bản thì chỉ xuất bản đang chọn
   try {
-    for (const ban of cacBan) {
-      datViec(`Đang lưu ra file PDF${ban ? ` ${ban}` : ""}...`);
-      const kq = await goi("/api/xuat", {duong: tt.tep.duong, ban});
-      if (!kq.ok) { hienLoiLatex(kq.nhat_ky, `Lưu ra file PDF${ban ? ` bản ${ban}` : ""}`); return; }
-    }
+    datViec(`Đang lưu ra file PDF${cacBan[0] ? ` ${cacBan.join(", ")}` : ""}...`);
+    const kq = await goi("/api/xuat", {duong: tt.tep.duong, cac_ban: cacBan});  // máy chủ biên dịch các bản song song
+    if (!kq.ok) { hienLoiLatex(kq.nhat_ky, `Lưu ra file PDF${kq.ban ? ` bản ${kq.ban}` : ""}`); return; }
     tt.pdfDaLuu = true;
     bao(`Đã lưu ra file PDF${cacBan[0] ? `: ${cacBan.join(", ")}` : ""}${tt.banMacDinh && anDapAn() ? " (ẩn đáp án)" : ""}`);
   } catch (e) { bao(e.message, true); }

@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -96,6 +97,7 @@ DM = loi.DanhMuc()
 KHOA = threading.Lock()  # lưu và xuất lần lượt, không chồng lên nhau
 CONG = 8765
 PDF_DA_CHON = set()
+CAY_SAN = None  # cây thư mục đang quét sẵn lúc mở app (quet_san)
 CHUA_LUU = False  # trang báo về, vì lúc đóng cửa sổ không hỏi lại trang được (sẽ treo)
 KHUNG = None  # điều khiển cửa sổ không viền (khung_cua_so.KhungCuaSo)
 CUA_SO = None  # cửa sổ app; chạy bằng trình duyệt thì không có, nên không có hộp chọn file
@@ -241,13 +243,26 @@ def bien_dich_xem(d: dict) -> dict:
 
 
 def xuat(d: dict) -> dict:
+    """Xuất các bản trong cac_ban, biên dịch song song. PDF vào chỗ thật theo đúng thứ tự, gặp bản lỗi thì dừng ở đó."""
     p = tep_trong_du_an(d.get("duong"))
-    ban = ban_xuat(d.get("ban"))
-    if p.suffix.lower() != ".tex" or ban is None:
+    cac_ban = [ban_xuat(x) for x in (d.get("cac_ban") or [d.get("ban")])]
+    if p.suffix.lower() != ".tex" or None in cac_ban:
         raise LoiApp(400, "Chỉ xuất được file .tex, đúng bản của dự án.")
-    with KHOA:
-        ok, nhat_ky = bien_dich.bien_dich(p, p.read_text(encoding="utf-8"), ban)
-    return {"ok": ok, "nhat_ky": nhat_ky}
+    with KHOA, tempfile.TemporaryDirectory(prefix="ban_", ignore_cleanup_errors=True) as tam:
+        chu = p.read_text(encoding="utf-8")
+        tep_tam = [Path(tam) / f"{i}.pdf" for i in range(len(cac_ban))]
+        with ThreadPoolExecutor(len(cac_ban)) as nhom:
+            kq = list(nhom.map(lambda ban, ra: bien_dich.bien_dich(p, chu, ban, ra), cac_ban, tep_tam))
+        for ban, ra, (ok, nhat_ky) in zip(cac_ban, tep_tam, kq):
+            if not ok:
+                return {"ok": False, "ban": ban, "nhat_ky": nhat_ky}
+            dich = loi.duong_pdf(p, ban)
+            dich.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copy(ra, dich)
+            except PermissionError:
+                return {"ok": False, "ban": ban, "nhat_ky": f"File {dich.name} đang mở trong trình đọc PDF. Đóng file rồi xuất lại."}
+    return {"ok": True, "nhat_ky": f"OK -> {dich}"}
 
 
 def thong_tin_du_an() -> dict:
@@ -288,7 +303,35 @@ def them_goc(duong: str, da: dict) -> str:
     return duong
 
 
+def quet_san() -> None:
+    """Gọi lúc mở app: quét cây thư mục, tìm mẫu của file sắp mở song song với lúc WebView2 khởi động, để trang hỏi là có ngay."""
+    global CAY_SAN
+    hop = {"khoa": (tuple(doc_goc()), GOC_HIEN), "luc": time.monotonic()}
+    hop["luong"] = threading.Thread(target=lambda: hop.update(ra=quet_goc()), daemon=True)
+    hop["luong"].start()
+    CAY_SAN = hop
+    tep = DA.get("tep_dau")
+    if tep and tep.lower().endswith(".tex"):
+        def do_mau():
+            try:
+                bien_dich.noi_dung_mau(Path(tep), Path(tep).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass  # trang mở file sẽ tự báo lỗi
+        threading.Thread(target=do_mau, daemon=True).start()
+
+
 def cac_goc() -> list:
+    """Cây các thư mục đã mở. Lần hỏi đầu dùng kết quả quét sẵn, nếu danh sách chưa đổi và kết quả còn mới."""
+    global CAY_SAN
+    hop, CAY_SAN = CAY_SAN, None
+    if hop and hop["khoa"] == (tuple(doc_goc()), GOC_HIEN) and time.monotonic() - hop["luc"] < 15:
+        hop["luong"].join()
+        if "ra" in hop:
+            return hop["ra"]
+    return quet_goc()
+
+
+def quet_goc() -> list:
     ra = []
     for x in doc_goc():
         try:
@@ -1246,7 +1289,11 @@ def main():
     if cua_so:
         threading.Thread(target=may.serve_forever, daemon=True).start()
         CONG_DANG_CHAY.write_text(str(CONG), encoding="utf-8")
-        threading.Thread(target=lambda: (_nap_cong_cu_pdf(), _nap_in_pdf()), daemon=True).start()  # nạp nền trong lúc WebView2 khởi động
+        quet_san()
+        # Nạp nền thư viện PDF. Mở sẵn PDF thì cần ngay; không thì đợi giao diện hiện xong, khỏi giành CPU với lúc dựng cửa sổ.
+        nap = threading.Timer(0 if PDF_DAU or GOP_DAU or CHUYEN_DAU else 2.5, lambda: (_nap_cong_cu_pdf(), _nap_in_pdf()))
+        nap.daemon = True
+        nap.start()
         if mo_cua_so(dia_chi, DA["ten"]):
             return
         import webbrowser
